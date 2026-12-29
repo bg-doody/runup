@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.doody.runup",
+      "sha256_cert_fingerprints": [
+        "BD:29:0D:AC:9B:81:23:BF:EA:E8:0C:A1:39:BB:F4:58:5D:4F:7B:18:D6:D4:96:F3:65:F0:7C:CE:91:3A:E0:29"
+      ]
+    }
+  }
+]

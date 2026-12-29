@@ -1,17 +1,4 @@
-# Runup (Encrypted Static Build)
+# Runup (Encrypted PWA & Android TWA Bundle)
 
-Static AES-256-GCM encrypted deployment bundle for **Render Static Site** (and static hosts).
-Requires a valid passkey (via the unlock gate or `?passkey=...`) to decrypt and launch in-browser.
-
-## Deploying on Render
-
-### Option A — Blueprint (Automatic)
-1. In Render Dashboard, click **New + → Blueprint**.
-2. Connect `bg-doody/runup`.
-3. Render automatically reads `render.yaml` (Static Site, publish path `.`, SPA rewrite `/* -> /index.html`).
-
-### Option B — Manual Static Site
-1. In Render Dashboard, click **New + → Static Site**.
-2. Connect `bg-doody/runup` (branch `main`).
-3. Leave **Build Command** empty and set **Publish Directory** to `.`.
-4. Under **Redirects/Rewrites**, add a Rewrite rule: `/*` → `/index.html`.
+Static AES-256-GCM encrypted PWA & Android TWA deployment bundle for **Render Static Site** (`bg-runup`).
+Supports automatic WebSocket ECDH Origin-verified unlock, offline-cached Service Worker auto-updates, and signed Android `.apk` installation.

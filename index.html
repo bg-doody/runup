@@ -5,7 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta http-equiv="Referrer-Policy" content="no-referrer">
-<title>Runup — Protected</title>
+<title>Runup — 3D Tabletop &amp; VR</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#713d31">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Runup">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@500;600;700&display=swap" rel="stylesheet">
@@ -74,15 +82,8 @@
     color: #6d5a49;
     line-height: 1.55;
   }
-  p.sub code {
-    background: #efe4ce;
-    padding: 2px 6px;
-    border-radius: 6px;
-    font-size: 12px;
-    color: #793d31;
-  }
   form {
-    display: flex;
+    display: none;
     flex-direction: column;
     gap: 11px;
   }
@@ -121,13 +122,20 @@
     transform: translateY(-1px);
     background: #8f422f;
   }
-  button.unlock-btn:active:not(:disabled) {
-    transform: translateY(1px);
-    box-shadow: 0 2px 0 #713d31;
-  }
   button.unlock-btn:disabled {
     opacity: 0.6;
     cursor: wait;
+  }
+  button.manual-link {
+    margin-top: 10px;
+    background: transparent;
+    border: none;
+    color: #8b725a;
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    text-decoration: underline;
+    cursor: pointer;
   }
   .error-msg {
     display: none;
@@ -141,7 +149,7 @@
     font-weight: 600;
   }
   .progress-wrap {
-    display: none;
+    display: flex;
     flex-direction: column;
     gap: 8px;
     margin-top: 10px;
@@ -155,7 +163,7 @@
   }
   .progress-bar-fill {
     height: 100%;
-    width: 15%;
+    width: 24%;
     border-radius: 999px;
     background: linear-gradient(90deg, #a44e37, #d49449);
     transition: width 0.18s ease;
@@ -170,19 +178,20 @@
 <body>
   <div class="gate-backdrop" id="gate-backdrop">
     <div class="gate-card" id="gate-card">
-      <div class="badge">🔐</div>
-      <div class="eyebrow">Protected Table · v2026.1229.2320</div>
+      <div class="badge">🎲</div>
+      <div class="eyebrow">Runup Table · v2026.1230.0604</div>
       <h1>Runup</h1>
-      <p class="sub">กรุณาใส่ Passkey เพื่อปลดล็อกเข้าเล่นเกม<br>หรือเปิดผ่านลิงก์ที่มี <code>?passkey=...</code></p>
+      <p class="sub" id="gate-sub">กำลังเชื่อมต่อเซิร์ฟเวอร์และเปิดกระดานเกมอัตโนมัติ...</p>
 
       <form id="unlock-form">
-        <input id="passkey-input" type="password" placeholder="Enter passkey..." autocomplete="off" spellcheck="false" required>
+        <input id="passkey-input" type="password" placeholder="กรอก Passkey..." autocomplete="off" spellcheck="false" required>
         <button id="unlock-btn" class="unlock-btn" type="submit">ปลดล็อกเข้าเกม</button>
       </form>
 
       <div class="progress-wrap" id="progress-wrap">
         <div class="progress-bar-bg"><div class="progress-bar-fill" id="progress-fill"></div></div>
-        <div class="status-text" id="status-text">กำลังถอดรหัสชุดข้อมูลเกม...</div>
+        <div class="status-text" id="status-text">กำลังตรวจสอบสิทธิ์ผ่าน WebSocket...</div>
+        <button type="button" id="manual-toggle-btn" class="manual-link">กรอก Passkey ด้วยตัวเอง</button>
       </div>
 
       <div class="error-msg" id="error-msg"></div>
@@ -191,34 +200,109 @@
 
 <script>
 (function () {
-  var SESSION_KEY = "__mt_pk_v1";
-  var cachedEncryptedBytes = null;
+  var BUNDLE_VERSION = "2026.1230.0604";
+  var BUNDLE_SALT_HEX = "3104edcbde263f363967a2fef75c6b9d";
+  var BUNDLE_SEAL = "YpWkKDR6I5iZ9b7XeVgybWPY0wIm3hJyO9bUOEGPQZnT9EIW3EwlzIQizqaP986a4RiRbLNzucwp/IsZ";
+  var WS_UNLOCK_URL = "wss://runup-api-8uy9.onrender.com/ws-unlock";
+  var STORAGE_PASSKEY_KEY = "__mt_pk_v1";
+  var IDB_NAME = "__runup_keystore_v1";
+  var IDB_STORE = "keys";
 
+  window.__RUNUP_BUNDLE_VERSION__ = BUNDLE_VERSION;
+
+  if (
+    "serviceWorker" in navigator &&
+    (window.location.protocol === "https:" || window.location.hostname === "localhost")
+  ) {
+    navigator.serviceWorker.register("/sw.js").catch(function () {});
+  }
+
+  var cachedEncryptedPromise = null;
+  var cachedAesKey = null;
+  var mounted = false;
+  var manualModeChosen = false;
+
+  var subEl = document.getElementById("gate-sub");
   var form = document.getElementById("unlock-form");
   var input = document.getElementById("passkey-input");
   var btn = document.getElementById("unlock-btn");
+  var manualToggleBtn = document.getElementById("manual-toggle-btn");
   var errorEl = document.getElementById("error-msg");
   var progressWrap = document.getElementById("progress-wrap");
   var progressFill = document.getElementById("progress-fill");
   var statusText = document.getElementById("status-text");
 
-  function cleanPasskeyFromUrl() {
+  function cleanSensitiveParamsFromUrl() {
     try {
       var url = new URL(window.location.href);
       var removed = false;
-      if (url.searchParams.has("passkey")) {
-        url.searchParams.delete("passkey");
-        removed = true;
-      }
-      if (url.searchParams.has("key")) {
-        url.searchParams.delete("key");
-        removed = true;
-      }
+      ["passkey", "key", "_v"].forEach(function (k) {
+        if (url.searchParams.has(k)) {
+          url.searchParams.delete(k);
+          removed = true;
+        }
+      });
       if (removed) {
         var nextSearch = url.searchParams.toString();
         var cleanUrl = url.pathname + (nextSearch ? "?" + nextSearch : "") + url.hash;
         window.history.replaceState(null, "", cleanUrl);
       }
+    } catch (_) {}
+  }
+
+  function bytesToBase64(u8) {
+    var bin = "";
+    for (var i = 0; i < u8.length; i++) bin += String.fromCharCode(u8[i]);
+    return btoa(bin);
+  }
+
+  function base64ToBytes(b64) {
+    var bin = atob(b64);
+    var out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function openKeyDb() {
+    return new Promise(function (resolve, reject) {
+      if (typeof indexedDB === "undefined") return reject(new Error("no idb"));
+      var req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = function () {
+        var db = req.result;
+        if (!db.objectStoreNames.contains(IDB_STORE)) {
+          db.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error || new Error("idb open failed")); };
+    });
+  }
+
+  async function loadCachedCryptoKey(saltHex) {
+    try {
+      var db = await openKeyDb();
+      return await new Promise(function (resolve) {
+        var tx = db.transaction(IDB_STORE, "readonly");
+        var req = tx.objectStore(IDB_STORE).get(saltHex);
+        req.onsuccess = function () { resolve(req.result || null); };
+        req.onerror = function () { resolve(null); };
+      });
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function saveCachedCryptoKey(saltHex, cryptoKey) {
+    try {
+      var db = await openKeyDb();
+      await new Promise(function (resolve) {
+        var tx = db.transaction(IDB_STORE, "readwrite");
+        var store = tx.objectStore(IDB_STORE);
+        store.clear();
+        store.put(cryptoKey, saltHex);
+        tx.oncomplete = function () { resolve(); };
+        tx.onerror = function () { resolve(); };
+      });
     } catch (_) {}
   }
 
@@ -234,10 +318,11 @@
   }
 
   async function fetchMagicFile(fileName) {
-    var candidates = ["./" + fileName, "/" + fileName, fileName];
+    var qs = "?v=" + encodeURIComponent(BUNDLE_VERSION);
+    var candidates = ["./" + fileName + qs, "/" + fileName + qs, fileName + qs, "./" + fileName];
     for (var i = 0; i < candidates.length; i++) {
       try {
-        var res = await fetch(candidates[i], { cache: "no-store" });
+        var res = await fetch(candidates[i]);
         if (!res.ok) continue;
         var buf = new Uint8Array(await res.arrayBuffer());
         if (hasMagicHeader(buf)) return buf;
@@ -246,68 +331,181 @@
     throw new Error("ไม่พบไฟล์ชุดข้อมูลเกมที่เข้ารหัส (" + fileName + ")");
   }
 
-  async function loadEncryptedBundle() {
-    if (cachedEncryptedBytes) return cachedEncryptedBytes;
-    cachedEncryptedBytes = await fetchMagicFile("app.enc");
-    return cachedEncryptedBytes;
+  function loadEncryptedBundle() {
+    if (!cachedEncryptedPromise) {
+      cachedEncryptedPromise = fetchMagicFile("app.enc").catch(function (err) {
+        cachedEncryptedPromise = null;
+        throw err;
+      });
+    }
+    return cachedEncryptedPromise;
   }
 
-  var cachedAesKey = null;
-  var cachedSaltHex = "";
-  var cachedPasskey = "";
-
-  function toHex(u8) {
-    var s = "";
-    for (var i = 0; i < u8.length; i++) s += u8[i].toString(16).padStart(2, "0");
-    return s;
-  }
-
-  async function decryptBundle(bytes, passkey) {
+  async function deriveAesKeyFromPasskey(bytes, passkey) {
     var view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     var iterations = view.getUint32(4, false);
     var salt = bytes.slice(8, 24);
+    var enc = new TextEncoder();
+    var baseKey = await crypto.subtle.importKey(
+      "raw",
+      enc.encode(passkey),
+      "PBKDF2",
+      false,
+      ["deriveKey"]
+    );
+    return crypto.subtle.deriveKey(
+      {
+        name: "PBKDF2",
+        salt: salt,
+        iterations: iterations,
+        hash: "SHA-256",
+      },
+      baseKey,
+      { name: "AES-GCM", length: 256 },
+      false,
+      ["decrypt"]
+    );
+  }
+
+  async function decryptEnvelopeWithKey(bytes, aesKey) {
     var iv = bytes.slice(24, 36);
     var ciphertext = bytes.slice(36);
-    var saltHex = toHex(salt);
+    var plainBuf = await crypto.subtle.decrypt(
+      { name: "AES-GCM", iv: iv },
+      aesKey,
+      ciphertext
+    );
+    return JSON.parse(new TextDecoder().decode(plainBuf));
+  }
 
-    var aesKey = cachedAesKey;
-    if (!aesKey || saltHex !== cachedSaltHex || passkey !== cachedPasskey) {
-      var enc = new TextEncoder();
-      var baseKey = await crypto.subtle.importKey(
-        "raw",
-        enc.encode(passkey),
-        "PBKDF2",
-        false,
-        ["deriveKey"]
-      );
-      aesKey = await crypto.subtle.deriveKey(
-        {
-          name: "PBKDF2",
-          salt: salt,
-          iterations: iterations,
-          hash: "SHA-256",
-        },
-        baseKey,
-        { name: "AES-GCM", length: 256 },
-        false,
-        ["decrypt"]
-      );
-      cachedAesKey = aesKey;
-      cachedSaltHex = saltHex;
-      cachedPasskey = passkey;
-    }
+  function requestAesKeyViaSocketOnce(timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      var ws = null;
+      var timer = setTimeout(function () {
+        if (settled) return;
+        settled = true;
+        try { if (ws) ws.close(); } catch (_) {}
+        reject(new Error("socket_timeout"));
+      }, timeoutMs);
 
+      function finishErr(err) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { if (ws) ws.close(); } catch (_) {}
+        reject(err);
+      }
+
+      (async function () {
+        var kp = await crypto.subtle.generateKey(
+          { name: "ECDH", namedCurve: "P-256" },
+          false,
+          ["deriveBits"]
+        );
+        var pubRaw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+        var clientPubKey = bytesToBase64(pubRaw);
+
+        ws = new WebSocket(WS_UNLOCK_URL);
+        ws.onopen = function () {
+          ws.send(
+            JSON.stringify({
+              type: "bundle:unlock",
+              version: BUNDLE_VERSION,
+              saltHex: BUNDLE_SALT_HEX,
+              seal: BUNDLE_SEAL,
+              clientPubKey: clientPubKey,
+            })
+          );
+        };
+        ws.onmessage = async function (ev) {
+          try {
+            var msg = JSON.parse(String(ev.data || "{}"));
+            if (msg.type === "bundle:denied") {
+              var denyErr = new Error(msg.reason || "denied");
+              denyErr.isDenied = true;
+              finishErr(denyErr);
+              return;
+            }
+            if (msg.type !== "bundle:unlocked") return;
+
+            var serverPub = await crypto.subtle.importKey(
+              "raw",
+              base64ToBytes(msg.serverPubKey),
+              { name: "ECDH", namedCurve: "P-256" },
+              false,
+              []
+            );
+            var sharedBits = new Uint8Array(
+              await crypto.subtle.deriveBits(
+                { name: "ECDH", public: serverPub },
+                kp.privateKey,
+                256
+              )
+            );
+            var labelBytes = new TextEncoder().encode("MTP1-WRAP:" + BUNDLE_SALT_HEX.toLowerCase());
+            var concat = new Uint8Array(sharedBits.length + labelBytes.length);
+            concat.set(sharedBits, 0);
+            concat.set(labelBytes, sharedBits.length);
+
+            var wrapDigest = await crypto.subtle.digest("SHA-256", concat);
+            var unwrappingKey = await crypto.subtle.importKey(
+              "raw",
+              wrapDigest,
+              { name: "AES-GCM" },
+              false,
+              ["unwrapKey"]
+            );
+            var unwrappedAesKey = await crypto.subtle.unwrapKey(
+              "raw",
+              base64ToBytes(msg.wrappedKey),
+              unwrappingKey,
+              { name: "AES-GCM", iv: base64ToBytes(msg.iv) },
+              { name: "AES-GCM", length: 256 },
+              false,
+              ["decrypt"]
+            );
+
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            try { ws.close(); } catch (_) {}
+            resolve(unwrappedAesKey);
+          } catch (e) {
+            finishErr(e);
+          }
+        };
+        ws.onerror = function () {
+          finishErr(new Error("socket_error"));
+        };
+        ws.onclose = function (ev) {
+          if (!settled) {
+            var closeErr = new Error("socket_closed_" + ev.code);
+            if (ev.code === 1008) closeErr.isDenied = true;
+            finishErr(closeErr);
+          }
+        };
+      })().catch(finishErr);
+    });
+  }
+
+  async function requestAesKeyViaSocket() {
+    var wakeNotice = setTimeout(function () {
+      if (!mounted && !manualModeChosen) {
+        progressFill.style.width = "52%";
+        statusText.textContent = "กำลังปลุกเซิร์ฟเวอร์เกม (Cold Start) กรุณารอสักครู่...";
+      }
+    }, 4000);
     try {
-      var plainBuf = await crypto.subtle.decrypt(
-        { name: "AES-GCM", iv: iv },
-        aesKey,
-        ciphertext
-      );
-      return JSON.parse(new TextDecoder().decode(plainBuf));
-    } catch (_) {
-      var authErr = new Error("รหัส Passkey ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง");
-      authErr.isAuthError = true;
-      throw authErr;
+      try {
+        return await requestAesKeyViaSocketOnce(22000);
+      } catch (firstErr) {
+        if (firstErr && firstErr.isDenied) throw firstErr;
+        await new Promise(function (r) { setTimeout(r, 1200); });
+        return await requestAesKeyViaSocketOnce(22000);
+      }
+    } finally {
+      clearTimeout(wakeNotice);
     }
   }
 
@@ -338,7 +536,13 @@
     if (!loading3DPromise) {
       loading3DPromise = (async function () {
         var enc3D = await fetchMagicFile("3d.enc");
-        var payload3D = await decryptBundle(enc3D, cachedPasskey);
+        if (!cachedAesKey) {
+          cachedAesKey = await loadCachedCryptoKey(BUNDLE_SALT_HEX);
+        }
+        if (!cachedAesKey) {
+          cachedAesKey = await requestAesKeyViaSocket();
+        }
+        var payload3D = await decryptEnvelopeWithKey(enc3D, cachedAesKey);
         await runJsList(Array.isArray(payload3D.js) ? payload3D.js : []);
         if (!window.__mt3DRuntime) {
           throw new Error("3D runtime failed to initialize");
@@ -353,6 +557,9 @@
   };
 
   async function mountApplication(payload) {
+    if (mounted) return;
+    mounted = true;
+
     if (payload.title) {
       document.title = payload.title;
     }
@@ -384,70 +591,141 @@
     await runJsList(Array.isArray(payload.js) ? payload.js : []);
   }
 
-  async function unlock(rawPasskey) {
+  function showManualPasskeyForm(message) {
+    if (mounted) return;
+    manualModeChosen = true;
+    progressWrap.style.display = "none";
+    subEl.textContent = "กรุณาใส่ Passkey เพื่อปลดล็อกเข้าเล่นเกม";
+    form.style.display = "flex";
+    btn.disabled = false;
+    if (message) {
+      errorEl.textContent = message;
+      errorEl.style.display = "block";
+    } else {
+      errorEl.style.display = "none";
+    }
+    input.focus();
+  }
+
+  manualToggleBtn.addEventListener("click", function () {
+    showManualPasskeyForm("");
+  });
+
+  async function unlockWithManualPasskey(rawPasskey) {
     var passkey = (rawPasskey || "").trim();
-    if (!passkey) return;
+    if (!passkey || mounted) return;
 
     errorEl.style.display = "none";
     btn.disabled = true;
     form.style.display = "none";
+    manualToggleBtn.style.display = "none";
     progressWrap.style.display = "flex";
-    progressFill.style.width = "30%";
-    statusText.textContent = "กำลังโหลดชุดข้อมูลที่เข้ารหัส...";
+    progressFill.style.width = "40%";
+    statusText.textContent = "กำลังตรวจสอบ Passkey และถอดรหัสเกม...";
 
     try {
       var encryptedBytes = await loadEncryptedBundle();
-      progressFill.style.width = "68%";
-      statusText.textContent = "กำลังตรวจสอบ Passkey และถอดรหัส AES-256-GCM...";
-
-      var payload = await decryptBundle(encryptedBytes, passkey);
+      var aesKey = await deriveAesKeyFromPasskey(encryptedBytes, passkey);
+      var payload = await decryptEnvelopeWithKey(encryptedBytes, aesKey);
+      cachedAesKey = aesKey;
+      await saveCachedCryptoKey(BUNDLE_SALT_HEX, aesKey);
       try {
-        sessionStorage.setItem(SESSION_KEY, btoa(encodeURIComponent(passkey)));
+        localStorage.setItem(STORAGE_PASSKEY_KEY, btoa(encodeURIComponent(passkey)));
       } catch (_) {}
 
-      cleanPasskeyFromUrl();
+      cleanSensitiveParamsFromUrl();
       progressFill.style.width = "100%";
       statusText.textContent = "กำลังเปิดกระดานเกม...";
       await mountApplication(payload);
-    } catch (err) {
-      if (err && err.isAuthError) {
-        try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
-      }
-      progressWrap.style.display = "none";
-      form.style.display = "flex";
-      btn.disabled = false;
-      errorEl.textContent = (err && err.message) ? err.message : "ไม่สามารถปลดล็อกเข้าเกมได้";
-      errorEl.style.display = "block";
-      input.focus();
+    } catch (_) {
+      try { localStorage.removeItem(STORAGE_PASSKEY_KEY); } catch (_) {}
+      showManualPasskeyForm("รหัส Passkey ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง");
       input.select();
     }
   }
 
   form.addEventListener("submit", function (e) {
     e.preventDefault();
-    unlock(input.value);
+    unlockWithManualPasskey(input.value);
   });
 
-  var params = new URLSearchParams(window.location.search);
-  var urlPasskey = (params.get("passkey") || params.get("key") || "").trim();
-  if (urlPasskey) {
-    cleanPasskeyFromUrl();
-    unlock(urlPasskey);
-    return;
+  async function autoBoot() {
+    var params = new URLSearchParams(window.location.search);
+    var urlPasskey = (params.get("passkey") || params.get("key") || "").trim();
+    cleanSensitiveParamsFromUrl();
+
+    if (urlPasskey) {
+      await unlockWithManualPasskey(urlPasskey);
+      return;
+    }
+
+    // 1. Instant local IndexedDB non-extractable CryptoKey for current build salt
+    try {
+      var localKey = await loadCachedCryptoKey(BUNDLE_SALT_HEX);
+      if (localKey) {
+        progressFill.style.width = "75%";
+        statusText.textContent = "กำลังเปิดกระดานเกม...";
+        var encBytes = await loadEncryptedBundle();
+        var cachedPayload = await decryptEnvelopeWithKey(encBytes, localKey);
+        cachedAesKey = localKey;
+        progressFill.style.width = "100%";
+        await mountApplication(cachedPayload);
+        return;
+      }
+    } catch (_) {}
+
+    // 2. Previously saved manual passkey in localStorage/sessionStorage
+    var savedPasskey = "";
+    try {
+      var encoded =
+        localStorage.getItem(STORAGE_PASSKEY_KEY) ||
+        sessionStorage.getItem(STORAGE_PASSKEY_KEY) ||
+        "";
+      if (encoded) savedPasskey = decodeURIComponent(atob(encoded));
+    } catch (_) {}
+
+    if (savedPasskey) {
+      try {
+        var encBytesSaved = await loadEncryptedBundle();
+        var derivedKey = await deriveAesKeyFromPasskey(encBytesSaved, savedPasskey);
+        var savedPayload = await decryptEnvelopeWithKey(encBytesSaved, derivedKey);
+        cachedAesKey = derivedKey;
+        await saveCachedCryptoKey(BUNDLE_SALT_HEX, derivedKey);
+        progressFill.style.width = "100%";
+        await mountApplication(savedPayload);
+        return;
+      } catch (_) {
+        try {
+          localStorage.removeItem(STORAGE_PASSKEY_KEY);
+          sessionStorage.removeItem(STORAGE_PASSKEY_KEY);
+        } catch (_) {}
+      }
+    }
+
+    // 3. Automatic WebSocket ECDH Derived-Key Unlock (Origin-verified on server)
+    try {
+      var pair = await Promise.all([
+        loadEncryptedBundle(),
+        requestAesKeyViaSocket(),
+      ]);
+      if (mounted) return;
+      var bundleBytes = pair[0];
+      var socketAesKey = pair[1];
+      progressFill.style.width = "88%";
+      statusText.textContent = "ปลดล็อกสำเร็จ กำลังเปิดกระดานเกม...";
+      var unlockedPayload = await decryptEnvelopeWithKey(bundleBytes, socketAesKey);
+      cachedAesKey = socketAesKey;
+      await saveCachedCryptoKey(BUNDLE_SALT_HEX, socketAesKey);
+      progressFill.style.width = "100%";
+      await mountApplication(unlockedPayload);
+    } catch (_) {
+      if (!mounted && !manualModeChosen) {
+        showManualPasskeyForm("");
+      }
+    }
   }
 
-  var savedPasskey = "";
-  try {
-    var encoded = sessionStorage.getItem(SESSION_KEY) || "";
-    if (encoded) savedPasskey = decodeURIComponent(atob(encoded));
-  } catch (_) {}
-
-  if (savedPasskey) {
-    unlock(savedPasskey);
-  } else {
-    loadEncryptedBundle().catch(function () {});
-    input.focus();
-  }
+  autoBoot();
 })();
 </script>
 </body>
