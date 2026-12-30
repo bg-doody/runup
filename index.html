@@ -6,9 +6,9 @@
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta http-equiv="Referrer-Policy" content="no-referrer">
 <title>Runup — 3D Tabletop &amp; VR</title>
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2026.1230.0835">
-<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2026.1230.0835">
-<link rel="manifest" href="/manifest.webmanifest?v=2026.1230.0835">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2026.1230.1008">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2026.1230.1008">
+<link rel="manifest" href="/manifest.webmanifest?v=2026.1230.1008">
 <meta name="theme-color" content="#713d31">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -179,7 +179,7 @@
   <div class="gate-backdrop" id="gate-backdrop">
     <div class="gate-card" id="gate-card">
       <div class="badge">🎲</div>
-      <div class="eyebrow">Runup Table · v2026.1230.0835</div>
+      <div class="eyebrow">Runup Table · v2026.1230.1008</div>
       <h1>Runup</h1>
       <p class="sub" id="gate-sub">กำลังเชื่อมต่อเซิร์ฟเวอร์และเปิดกระดานเกมอัตโนมัติ...</p>
 
@@ -200,9 +200,9 @@
 
 <script>
 (function () {
-  var BUNDLE_VERSION = "2026.1230.0835";
-  var BUNDLE_SALT_HEX = "bfd06f25aacd97fa91d9a45721469093";
-  var BUNDLE_SEAL = "BaGzX2jM4omFd49J8PFmIRK/yhEuqX5g6BHnLip1XfhRR3IN2uf0kuyrVaInPijTlpjGJjBu7/ZoO38o";
+  var BUNDLE_VERSION = "2026.1230.1008";
+  var BUNDLE_SALT_HEX = "adfeeb312f66028ac8415f96f7356c3f";
+  var BUNDLE_SEAL = "I3s8Vl6Kg/DSu3jzLG0wwvAaJmkIlOut0Zmru1yvfsA5viROWjyEOFj1xgyz4zhjmpx82jE4CxaVGGYQ";
   var WS_UNLOCK_URL = "wss://runup-api-8uy9.onrender.com/ws-unlock";
   var STORAGE_PASSKEY_KEY = "__mt_pk_v1";
   var IDB_NAME = "__runup_keystore_v1";
@@ -428,6 +428,10 @@
               return;
             }
             if (msg.type !== "bundle:unlocked") return;
+            if (typeof msg.wsToken === "string" && msg.wsToken) {
+              window.__RUNUP_WS_TOKEN__ = msg.wsToken;
+              try { sessionStorage.setItem("runup_ws_token_v1", msg.wsToken); } catch (_) {}
+            }
 
             var serverPub = await crypto.subtle.importKey(
               "raw",
