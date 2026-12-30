@@ -26,6 +26,9 @@ services:
       - path: /icons/*
         name: Cache-Control
         value: no-cache
+      - path: /thumbs/*
+        name: Cache-Control
+        value: no-cache
       - path: /app.enc
         name: Cache-Control
         value: no-cache

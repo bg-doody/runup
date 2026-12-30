@@ -1,5 +1,5 @@
-/* Runup Auto-Updating PWA Service Worker — v2026.1231.0050 */
-const BUILD_VERSION = "2026.1231.0050";
+/* Runup Auto-Updating PWA Service Worker — v2026.1231.0122 */
+const BUILD_VERSION = "2026.1231.0122";
 const CACHE_NAME = "runup-pwa-" + BUILD_VERSION;
 const CORE_PRECACHE = [
   "/manifest.webmanifest",
@@ -80,6 +80,7 @@ self.addEventListener("fetch", (event) => {
     ((url.pathname.endsWith("/app.enc") || url.pathname.endsWith("/3d.enc")) &&
       url.searchParams.get("v") === BUILD_VERSION) ||
     url.pathname.startsWith("/icons/") ||
+    url.pathname.startsWith("/thumbs/") ||
     url.pathname.endsWith("/favicon.svg") ||
     url.pathname.endsWith("/manifest.webmanifest")
   ) {
