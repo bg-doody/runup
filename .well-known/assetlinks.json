@@ -7,7 +7,8 @@
       "namespace": "android_app",
       "package_name": "com.doody.runup",
       "sha256_cert_fingerprints": [
-        "BD:29:0D:AC:9B:81:23:BF:EA:E8:0C:A1:39:BB:F4:58:5D:4F:7B:18:D6:D4:96:F3:65:F0:7C:CE:91:3A:E0:29"
+        "BD:29:0D:AC:9B:81:23:BF:EA:E8:0C:A1:39:BB:F4:58:5D:4F:7B:18:D6:D4:96:F3:65:F0:7C:CE:91:3A:E0:29",
+        "54:6E:57:91:FA:8D:E9:7C:20:F6:A7:18:86:F6:C0:CE:6C:86:E0:3D:BA:A2:62:32:D7:C4:21:80:E0:5B:A3:EC"
       ]
     }
   }
