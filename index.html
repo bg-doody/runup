@@ -6,9 +6,9 @@
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta http-equiv="Referrer-Policy" content="no-referrer">
 <title>Runup — 3D Tabletop &amp; VR</title>
-<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2026.1231.1138">
-<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2026.1231.1138">
-<link rel="manifest" href="/manifest.webmanifest?v=2026.1231.1138">
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=2026.1231.1210">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=2026.1231.1210">
+<link rel="manifest" href="/manifest.webmanifest?v=2026.1231.1210">
 <meta name="theme-color" content="#713d31">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -179,7 +179,7 @@
   <div class="gate-backdrop" id="gate-backdrop">
     <div class="gate-card" id="gate-card">
       <div class="badge">🎲</div>
-      <div class="eyebrow">Runup Table · v2026.1231.1138</div>
+      <div class="eyebrow">Runup Table · v2026.1231.1210</div>
       <h1>Runup</h1>
       <p class="sub" id="gate-sub" data-i18n="connecting">กำลังเชื่อมต่อเซิร์ฟเวอร์และเปิดกระดานเกมอัตโนมัติ...</p>
 
@@ -216,15 +216,80 @@
 </script>
 <script>
 (function () {
-  var BUNDLE_VERSION = "2026.1231.1138";
-  var BUNDLE_SALT_HEX = "b7b4187477a77de70e85616d8339011e";
-  var BUNDLE_SEAL = "iKNxahh3d7JYOX8dTpoOKnlioLucm/hFiRnnc2YnzbrxdkXwbE8TezmFRV3czyjHtZExE+x6WlsuMX4m";
+  var BUNDLE_VERSION = "2026.1231.1210";
+  var BUNDLE_SALT_HEX = "e882c13780f6ce9ab181ddd6ffeeaa15";
+  var BUNDLE_SEAL = "Zv7+IkmfYDM3fYmYnVE4qL8wWEXV9jiuOuG44ExIWIj83VtY6hleFRcgbLr5uh0vGmEj5NUhv5vj4a00";
   var WS_UNLOCK_URL = "wss://runup-api-8uy9.onrender.com/ws-unlock";
   var STORAGE_PASSKEY_KEY = "__mt_pk_v1";
+  var STORAGE_CLIENT_ID_KEY = "mt_app_client_id_v1";
   var IDB_NAME = "__runup_keystore_v1";
   var IDB_STORE = "keys";
 
   window.__RUNUP_BUNDLE_VERSION__ = BUNDLE_VERSION;
+
+  function ensureGateClientId() {
+    try {
+      if (
+        window.RunupAndroid &&
+        typeof window.RunupAndroid.getDeviceClientId === "function"
+      ) {
+        var nativeCid = String(window.RunupAndroid.getDeviceClientId() || "").trim();
+        if (/^[a-z0-9_-]{12,64}$/i.test(nativeCid)) {
+          var tagged = nativeCid.indexOf("apk_") === 0 ? nativeCid : "apk_" + nativeCid.slice(0, 56);
+          try { localStorage.setItem(STORAGE_CLIENT_ID_KEY, tagged); } catch (_) {}
+          window.__RUNUP_CLIENT_ID__ = tagged;
+          return tagged;
+        }
+      }
+      var existing = "";
+      try { existing = (localStorage.getItem(STORAGE_CLIENT_ID_KEY) || "").trim(); } catch (_) {}
+      if (/^[a-z0-9_-]{12,64}$/i.test(existing)) {
+        window.__RUNUP_CLIENT_ID__ = existing;
+        return existing;
+      }
+      var bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      var hex = "";
+      for (var i = 0; i < bytes.length; i++) {
+        hex += bytes[i].toString(16).padStart(2, "0");
+      }
+      var generated = "cid_" + hex;
+      try { localStorage.setItem(STORAGE_CLIENT_ID_KEY, generated); } catch (_) {}
+      window.__RUNUP_CLIENT_ID__ = generated;
+      return generated;
+    } catch (_) {
+      return "cid_fallback_" + String(Date.now());
+    }
+  }
+
+  function detectGatePlatform() {
+    try {
+      if (
+        window.RunupAndroid ||
+        (typeof document !== "undefined" &&
+          String(document.referrer || "").indexOf("android-app://com.doody.runup") === 0)
+      ) {
+        return "twa";
+      }
+      var ua = (typeof navigator !== "undefined" && navigator.userAgent) || "";
+      if (/OculusBrowser|Quest|Vive|Pico/i.test(ua)) return "vr";
+      if (
+        (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+        (typeof navigator !== "undefined" && navigator.standalone === true)
+      ) {
+        return "pwa";
+      }
+    } catch (_) {}
+    return "web";
+  }
+
+  var ACTIVE_CLIENT_ID = ensureGateClientId();
+  var ACTIVE_PLATFORM = detectGatePlatform();
+  try {
+    if (navigator.storage && typeof navigator.storage.persist === "function") {
+      navigator.storage.persist().catch(function () {});
+    }
+  } catch (_) {}
 
   if (
     "serviceWorker" in navigator &&
@@ -431,6 +496,8 @@
               saltHex: BUNDLE_SALT_HEX,
               seal: BUNDLE_SEAL,
               clientPubKey: clientPubKey,
+              clientId: ACTIVE_CLIENT_ID,
+              platform: ACTIVE_PLATFORM,
             })
           );
         };
