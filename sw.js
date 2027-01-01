@@ -1,5 +1,5 @@
-/* Runup Auto-Updating PWA Service Worker — v2027.0101.2152 */
-const BUILD_VERSION = "2027.0101.2152";
+/* Runup Auto-Updating PWA Service Worker — v2027.0101.2318 */
+const BUILD_VERSION = "2027.0101.2318";
 const CACHE_NAME = "runup-pwa-" + BUILD_VERSION;
 const CORE_PRECACHE = [
   "/manifest.webmanifest",
